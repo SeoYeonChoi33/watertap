@@ -222,6 +222,7 @@ def _build_gac_cost_param_block(blk, contactor_type):
         doc=""
     )
     ## blk.tank_volume_factor <얘는 그냥 _cost_gac 안에 상수로 넣자 (1.33)
+    ## blk.furnace_capacity_factor <얘도 (1/0.85)
     blk.furnace_cost_coeff = pyo.Var(
         initialize=97378.2,
         units=pyo.units.USD_2021,
@@ -232,13 +233,37 @@ def _build_gac_cost_param_block(blk, contactor_type):
         units=pyo.units.dimensionless,
         doc=""
     )
-    ## blk.furnace_capacity_factor <얘도 (1/0.85)
-    blk.onsite_material_cost_coeff = pyo.Var()
-    blk.onsite_material_cost_exp = pyo.Var()
-    blk.onsite_labor_hours_coeff = pyo.Var()
-    blk.onsite_labor_hours_exp = pyo.Var()
-    blk.onsite_labor_cost = pyo.Var()
-    blk.onsite_elec_use_coeff = pyo.Var()
+    blk.onsite_material_cost_coeff = pyo.Var(
+        initialize=8451.4,
+        units=pyo.units.USD_2021/pyo.units.year,
+        doc=""
+    )
+    blk.onsite_material_cost_exp = pyo.Var(
+        initialize=0.2017,
+        units=pyo.units.dimensionless,
+        doc=""
+    )
+    blk.onsite_labor_hours_coeff = pyo.Var(
+        initialize=2.2515,
+        units=pyo.units.hr/pyo.units.year,
+        doc=""
+    )
+    blk.onsite_labor_hours_exp = pyo.Var(
+        initialize=0.7554,
+        units=pyo.units.dimensionless,
+        doc=""
+    )
+    blk.onsite_labor_cost = pyo.Var(
+        initialize=45.51,
+        units=pyo.units.USD_2021/pyo.units.hr,
+        doc=""
+    )
+    ## labor cost ; fs에서 구간별로 바꿔준다
+    blk.onsite_elec_use_coeff = pyo.Var(
+        initialize=9.1217,
+        units=pyo.units.kWh/pyo.units.year,
+        doc=""
+    )
     blk.onsite_elec_use_exp = pyo.Var()
     blk.onsite_elec_unit_cost = pyo.Var()
     blk.onsite_gas_use_coeff = pyo.Var()
