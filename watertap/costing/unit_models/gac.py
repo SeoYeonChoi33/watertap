@@ -14,8 +14,6 @@ import pyomo.environ as pyo
 from idaes.core.util.exceptions import ConfigurationError
 from idaes.core.util.misc import StrEnum
 from idaes.core.util.math import smooth_min
-from idaes.models_extra.power_generation.flowsheets.subcritical_power_plant.subcritical_boiler_flowsheet import \
-    initialize
 
 from watertap.custom_exceptions import FrozenPipes
 
@@ -193,7 +191,7 @@ def _build_gac_cost_param_block(blk, contactor_type):
     ## parameters for each regen options
     blk.makeup_unit_cost_epa_coeff = pyo.Var(
         initialize=4.6333,
-        units=pyo.units.USD_2021/pyo.units.kg,
+        units=pyo.units.USD_2021 / pyo.units.kg,
         doc=""
     )
     blk.makeup_unit_cost_epa_exp = pyo.Var(
@@ -203,7 +201,7 @@ def _build_gac_cost_param_block(blk, contactor_type):
     )
     blk.regen_unit_cost_epa_coeff = pyo.Var(
         initialize=4.3914,
-        units=pyo.units.USD_2021/pyo.units.kg,
+        units=pyo.units.USD_2021 / pyo.units.kg,
         doc=""
     )
     blk.regen_unit_cost_epa_exp = pyo.Var(
@@ -235,7 +233,7 @@ def _build_gac_cost_param_block(blk, contactor_type):
     )
     blk.onsite_material_cost_coeff = pyo.Var(
         initialize=8451.4,
-        units=pyo.units.USD_2021/pyo.units.year,
+        units=pyo.units.USD_2021 / pyo.units.year,
         doc=""
     )
     blk.onsite_material_cost_exp = pyo.Var(
@@ -245,7 +243,7 @@ def _build_gac_cost_param_block(blk, contactor_type):
     )
     blk.onsite_labor_hours_coeff = pyo.Var(
         initialize=2.2515,
-        units=pyo.units.hr/pyo.units.year,
+        units=pyo.units.hr / pyo.units.year,
         doc=""
     )
     blk.onsite_labor_hours_exp = pyo.Var(
@@ -255,27 +253,76 @@ def _build_gac_cost_param_block(blk, contactor_type):
     )
     blk.onsite_labor_cost = pyo.Var(
         initialize=45.51,
-        units=pyo.units.USD_2021/pyo.units.hr,
+        units=pyo.units.USD_2021 / pyo.units.hr,
         doc=""
     )
     ## labor cost ; fs에서 구간별로 바꿔준다
     blk.onsite_elec_use_coeff = pyo.Var(
         initialize=9.1217,
-        units=pyo.units.kWh/pyo.units.year,
+        units=pyo.units.kWh / pyo.units.year,
         doc=""
     )
-    blk.onsite_elec_use_exp = pyo.Var()
-    blk.onsite_elec_unit_cost = pyo.Var()
-    blk.onsite_gas_use_coeff = pyo.Var()
-    blk.onsite_gas_unit_cost = pyo.Var()
-    blk.transport_unit_cost_nonhaz = pyo.Var()
-    blk.transport_unit_cost_haz = pyo.Var()
-    blk.transport_distance_nonhaz = pyo.Var()
-    blk.transport_distance_haz = pyo.Var()
-    blk.transport_min_charge = pyo.Var()
-    blk.max_waste_ship = pyo.Var()
-    blk.disposal_unit_cost_nonhaz = pyo.Var()
-    blk.disposal_unit_cost_haz = pyo.Var()
+    blk.onsite_elec_use_exp = pyo.Var(
+        initialize=1.0475,
+        units=pyo.units.dimensionless,
+        doc=""
+    )
+    blk.onsite_elec_unit_cost = pyo.Var(
+        initialize=0.11,
+        units=pyo.units.USD_2021 / pyo.units.kWh,
+        doc=""
+    )
+    blk.onsite_gas_use_coeff = pyo.Var(
+        initialize=28.161,
+        units=pyo.units.therm / pyo.units.yr,
+        doc=""
+    )
+    blk.onsite_gas_unit_cost = pyo.Var(
+        initialize=0.5786,
+        units=pyo.units.USD_2021 / pyo.units.therm,
+        doc=""
+    )
+    blk.transport_unit_cost_nonhaz = pyo.Var(
+        initialize=0.212,
+        units=pyo.units.USD_2021 / (pyo.units.ton*pyo.units.mile),
+        doc=""
+    )
+    blk.transport_unit_cost_haz = pyo.Var(
+        initialize=0.283,
+        units=pyo.units.USD_2021 / (pyo.units.ton*pyo.units.mile),
+        doc=""
+    )
+    blk.transport_distance_nonhaz = pyo.Var(
+        initialize=10,
+        units=pyo.units.mile,
+        doc=""
+    )
+    blk.transport_distance_haz = pyo.Var(
+        initialize=200,
+        units=pyo.units.mile,
+        doc=""
+    )
+    ## transport minimum charge; $/shipments, shipments의 unit이 year**-1이라서 unit 맞음
+    blk.transport_min_charge = pyo.Var(
+        initialize=3392,
+        units=pyo.units.USD_2021,
+        doc=""
+    )
+    blk.max_waste_ship = pyo.Var(
+        initialize=18,
+        units=pyo.units.ton,
+        doc=""
+    )
+    blk.disposal_unit_cost_nonhaz = pyo.Var(
+        initialize=110.04,
+        units=pyo.units.USD_2021 / pyo.units.ton,
+        doc=""
+    )
+    blk.disposal_unit_cost_haz = pyo.Var(
+        initialize=363.41,
+        units=pyo.units.USD_2021 / pyo.units.ton,
+        doc=""
+    )
 
 
 def _cost_gac(blk, parameter_blk, regen_option):
@@ -403,14 +450,8 @@ def _cost_gac(blk, parameter_blk, regen_option):
         )
     )
 
-    blk.costing_package.add_cost_factor(blk, "TIC")
-    blk.capital_cost_constraint = pyo.Constraint(
-        expr=blk.capital_cost
-        == blk.cost_factor
-        * (blk.contactor_cost + blk.adsorbent_cost + blk.other_process_cost)
-    )
-
     make_fixed_operating_cost_var(blk)
+
     blk.gac_regen_cost = pyo.Var(
         initialize=1e5,
         domain=pyo.NonNegativeReals,
@@ -424,27 +465,104 @@ def _cost_gac(blk, parameter_blk, regen_option):
         doc="Cost to makeup spent GAC adsorbent with fresh adsorbent",
     )
 
-    blk.gac_regen_cost_constraint = pyo.Constraint(
-        expr=blk.gac_regen_cost
-        == pyo.units.convert(
-            (
-                parameter_blk.regen_unit_cost
-                * (parameter_blk.regen_frac * blk.unit_model.gac_usage_rate)
-            ),
-            to_units=blk.costing_package.base_currency
-            / blk.costing_package.base_period,
+    if regen_option != "watertap":
+
+        blk.gac_mass_annual = pyo.Var(
+            initialize=1e5,
+            domain=pyo.NonNegativeReals,
+            units=pyo.units.kg / pyo.units.year,
+            doc="",
         )
-    )
-    blk.gac_makeup_cost_constraint = pyo.Constraint(
-        expr=blk.gac_makeup_cost
-        == pyo.units.convert(
-            (
-                parameter_blk.makeup_unit_cost
-                * ((1 - parameter_blk.regen_frac) * blk.unit_model.gac_usage_rate)
-            ),
-            to_units=blk.costing_package.base_currency
-            / blk.costing_package.base_period,
+        blk.gac_mass_annual_constraint = pyo.Constraint(
+            expr=blk.gac_mass_annual
+            == pyo.units.convert(
+                blk.unit_model.gac_usage_rate,
+                to_units=pyo.units.kg / pyo.units.year,
+            )
         )
+
+        blk.makeup_mass_annual = pyo.Var(
+            initialize=1e5,
+            domain=pyo.NonNegativeReals,
+            units=pyo.units.kg / pyo.units.year,
+            doc="",
+        )
+        blk.makeup_mass_annual_constraint = pyo.Constraint(
+            expr=blk.makeup_mass_annual
+            == (1 - parameter_blk.regen_frac) *
+            blk.gac_mass_annual
+        )
+
+        blk.makeup_unit_cost_epa = pyo.Var(
+            initialize=4,
+            domain=pyo.NonNegativeReals,
+            units=pyo.units.USD_2021 / pyo.units.kg,
+            doc="",
+        )
+        blk.makeup_mass_ref = pyo.Var(
+            initialize=1e5,
+            domain=pyo.NonNegativeReals,
+            units=pyo.units.kg,
+            doc="",
+        )
+        blk.makeup_mass_ref_constraint = pyo.Constraint(
+            expr=blk.makeup_mass_ref
+            == smooth_min(
+                parameter_blk.bed_mass_max_ref / pyo.units.kg,
+                blk.makeup_mass_annual * pyo.units.year / pyo.units.kg,
+            )
+            * pyo.units.kg
+        )
+        blk.makeup_unit_cost_epa_constraint = pyo.Constraint(
+            expr=blk.makeup_unit_cost_epa
+            == parameter_blk.makeup_unit_cost_epa_coeff *
+                 pyo.exp(parameter_blk.makeup_unit_cost_epa_exp * blk.makeup_mass_ref),
+        )
+
+        blk.tank_volume = pyo.Var(
+            initialize=1e5,
+            domain=pyo.NonNegativeReals,
+            units=pyo.units.gallon,
+            doc=""
+        )
+        blk.tank_volume_constraint = pyo.Constraint(
+            expr=blk.tank_volume
+            == pyo.units.convert(
+                1.33 * unit_contactor_volume,
+                to_units=pyo.units.gal,
+            )
+        )
+
+    if regen_option == "watertap":
+
+        blk.gac_regen_cost_constraint = pyo.Constraint(
+            expr=blk.gac_regen_cost
+            == pyo.units.convert(
+                (
+                    parameter_blk.regen_unit_cost
+                    * (parameter_blk.regen_frac * blk.unit_model.gac_usage_rate)
+                ),
+                to_units=blk.costing_package.base_currency
+                / blk.costing_package.base_period,
+            )
+        )
+        blk.gac_makeup_cost_constraint = pyo.Constraint(
+            expr=blk.gac_makeup_cost
+            == pyo.units.convert(
+                (
+                    parameter_blk.makeup_unit_cost
+                    * ((1 - parameter_blk.regen_frac) * blk.unit_model.gac_usage_rate)
+                ),
+                to_units=blk.costing_package.base_currency
+                / blk.costing_package.base_period,
+            )
+        )
+
+    blk.costing_package.add_cost_factor(blk, "TIC")
+    blk.capital_cost_constraint = pyo.Constraint(
+        expr=blk.capital_cost
+             == blk.cost_factor
+             * (blk.contactor_cost + blk.adsorbent_cost + blk.other_process_cost)
     )
     blk.fixed_operating_cost_constraint = pyo.Constraint(
         expr=blk.fixed_operating_cost == blk.gac_regen_cost + blk.gac_makeup_cost
@@ -452,18 +570,17 @@ def _cost_gac(blk, parameter_blk, regen_option):
 
     blk.energy_consumption_constraint = pyo.Constraint(
         expr=pyo.units.convert(blk.energy_consumption, to_units=pyo.units.kW)
-        == pyo.units.kW
-        * (
-            parameter_blk.energy_consumption_coeff[2]
-            * total_bed_volume**2
-            * (pyo.units.m**3) ** -2
-            + parameter_blk.energy_consumption_coeff[1]
-            * total_bed_volume
-            * (pyo.units.m**3) ** -1
-            + parameter_blk.energy_consumption_coeff[0]
-        )
+             == pyo.units.kW
+             * (
+                     parameter_blk.energy_consumption_coeff[2]
+                     * total_bed_volume ** 2
+                     * (pyo.units.m ** 3) ** -2
+                     + parameter_blk.energy_consumption_coeff[1]
+                     * total_bed_volume
+                     * (pyo.units.m ** 3) ** -1
+                     + parameter_blk.energy_consumption_coeff[0]
+             )
     )
-
     blk.costing_package.cost_flow(
         pyo.units.convert(blk.energy_consumption, to_units=pyo.units.kW),
         "electricity",

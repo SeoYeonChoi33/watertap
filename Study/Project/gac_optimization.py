@@ -237,7 +237,7 @@ def optimize(m, solver=None):
 
 def add_costing(m, cost_contactor_type = "pressure"):
     m.fs.costing = WaterTAPCosting()
-    m.fs.costing.base_currency = pyo.units.USD_2021  ## 이거 2026으로 해야 하나??
+    m.fs.costing.base_currency = pyo.units.USD_2021  ## 2023으로 해주깅
     m.fs.gac.costing = UnitModelCostingBlock(
         flowsheet_costing_block=m.fs.costing,
         costing_method_arguments={"contactor_type": cost_contactor_type},

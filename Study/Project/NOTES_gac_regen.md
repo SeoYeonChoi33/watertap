@@ -67,7 +67,7 @@
 | `gas_unit_cost` | 0.5786 | USD_2021/therm |
 | `transport_unit_cost_nonhaz` / `_haz` | 0.212 / 0.283 | USD_2021/(ton·mi) |
 | `transport_distance_nonhaz` / `_haz` | 10 / 200 | mi |
-| `transport_min_charge` | 3392 | USD_2021 (연도 확인 필요) / shipment |
+| `transport_min_charge` | 3392 | USD_2021 / shipment |
 | `max_waste_ship` | 18 | ton |
 | `disposal_unit_cost_nonhaz` / `_haz` | 110.04 / 363.41 | USD_2021/ton |
 | (재사용) `bed_mass_max_ref` | 18143.7 kg (= 40,000 lb) | 기존 |
@@ -152,7 +152,7 @@ non-haz와 같고, 운송비가 추가된다:
 - 초기 충전 CAPEX(`adsorbent_cost`)는 **WaterTAP 식을 그대로** 둔다. 바꾸는 건 regen뿐이고, 단가식 차이는 나중에 sensitivity analysis에서 다룬다.
 
 ### 아직 안 정한 것
-- **USD 연도:** furnace, tank, material, 최소 운송비 3392. 일단 USD_2021로 가정한다.
+- **USD 연도:** EPA 문서 기준 전부 USD_2021로 확정 (2026-11-30).
 ### 결정: TIC
 - WaterTAP TIC(기본 2.0)는 **간접비 계수**다 (`add_cost_factor`: "indirect capital cost multiplier"). EPA furnace, tank 비용은 설치, 운송, O&P를 포함한 **직접비**다.
 - 그래서 tank와 furnace도 기존 괄호 안에 더해서 TIC를 곱한다: `capital_cost = TIC × (contactor + adsorbent + other + tank + furnace)`. 이중 계산이 아니다.
