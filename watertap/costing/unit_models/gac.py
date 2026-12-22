@@ -14,6 +14,7 @@ import pyomo.environ as pyo
 from idaes.core.util.exceptions import ConfigurationError
 from idaes.core.util.misc import StrEnum
 from idaes.core.util.math import smooth_min
+from idaes.core.util.math import smooth_max
 
 from watertap.custom_exceptions import FrozenPipes
 
@@ -339,6 +340,7 @@ def _cost_gac(blk, parameter_blk, regen_option):
     """
 
     # ---------------------------------------------------------------------
+
     allowed = ["watertap", "onsite", "offsite_nonhaz", "offsite_haz", "disposal_nonhaz", "disposal_haz"]
     if regen_option not in allowed:
         raise ConfigurationError(f"{blk.unit_model.name} received invalid regen option. Regen option must be one of {allowed}.")
@@ -382,7 +384,7 @@ def _cost_gac(blk, parameter_blk, regen_option):
         doc="Approximate GAC system energy consumption",
     )
 
-    # intermediate variables to shorten constraint code
+    ## intermediate variables to shorten constraint code
     num_contactors = (
         parameter_blk.num_contactors_op + parameter_blk.num_contactors_redundant
     )
@@ -604,6 +606,7 @@ def _cost_gac(blk, parameter_blk, regen_option):
                 to_units=pyo.units.gal,
             )
         )
+
         if regen_option in ["disposal_nonhaz", "disposal_haz"]:
             n_tanks = 2
         else:
@@ -615,6 +618,28 @@ def _cost_gac(blk, parameter_blk, regen_option):
                 n_tanks * parameter_blk.tank_cost_coeff
                 * (blk.tank_volume / pyo.units.gal) ** parameter_blk.tank_cost_exp,
                 to_units=blk.costing_package.base_currency,
+            )
+        )
+
+        blk.n_trucks = pyo.Var(
+            initialize=1,
+            domain=pyo.PositiveIntegers,
+            units=pyo.units.dimensionless,
+            doc="",
+        )
+        blk.n_trucks.fix(1)
+
+        blk.shipments = pyo.Var(
+            initialize=1,
+            domain=pyo.NonNegativeReals,
+            units=1 / pyo.units.year,
+            doc="",
+        )
+        blk.shipments_constraint = pyo.Constraint(
+            expr=blk.shipments
+            == pyo.units.convert(
+                blk.n_trucks / blk.unit_model.operational_time,
+                to_units=1 / pyo.units.year,
             )
         )
 
@@ -641,6 +666,34 @@ def _cost_gac(blk, parameter_blk, regen_option):
 
             blk.furnace_cost.fix(0)
             blk.disposal_cost.fix(0)
+
+            blk.truck_capacity_constraint = pyo.Constraint(
+                expr=pyo.units.convert(
+                    parameter_blk.regen_frac * blk.unit_model.bed_mass_gac,
+                    to_units=pyo.units.ton,
+                )
+                <= parameter_blk.max_waste_ship * blk.n_trucks
+            )
+
+            usd_per_year = pyo.units.USD_2021 / pyo.units.year
+            blk.transport_cost_constraint = pyo.Constraint(
+                expr=blk.transport_cost
+                == pyo.units.convert(
+                    smooth_max(
+                        pyo.units.convert(
+                            blk.shipments * parameter_blk.transport_min_charge,
+                            to_units=usd_per_year,
+                        ) / usd_per_year,
+                        pyo.units.convert(
+                            blk.regen_mass_annual * parameter_blk.transport_distance_haz
+                            * parameter_blk.transport_unit_cost_haz,
+                            to_units=usd_per_year,
+                        ) / usd_per_year,
+                    )
+                    * usd_per_year,
+                    to_units=blk.costing_package.base_currency / blk.costing_package.base_period,
+                )
+            )
 
             blk.gac_regen_cost_constraint = pyo.Constraint(
                 expr=blk.gac_regen_cost
@@ -677,6 +730,41 @@ def _cost_gac(blk, parameter_blk, regen_option):
             blk.furnace_cost.fix(0)
             blk.gac_regen_cost.fix(0)
 
+            blk.truck_capacity_constraint = pyo.Constraint(
+                expr=pyo.units.convert(
+                    blk.unit_model.bed_mass_gac,
+                    to_units=pyo.units.ton,
+                )
+                <= parameter_blk.max_waste_ship * blk.n_trucks
+            )
+
+            usd_per_year = pyo.units.USD_2021 / pyo.units.year
+            blk.transport_cost_constraint = pyo.Constraint(
+                expr=blk.transport_cost
+                == pyo.units.convert(
+                    smooth_max(
+                        pyo.units.convert(
+                            blk.shipments * parameter_blk.transport_min_charge,
+                            to_units=usd_per_year,
+                        ) / usd_per_year,
+                        pyo.units.convert(
+                            blk.gac_mass_annual * parameter_blk.transport_distance_haz
+                            * parameter_blk.transport_unit_cost_haz,
+                            to_units=usd_per_year,
+                        ) / usd_per_year,
+                    )
+                    * usd_per_year,
+                    to_units=blk.costing_package.base_currency / blk.costing_package.base_period,
+                )
+            )
+
+            blk.disposal_cost_constraint = pyo.Constraint(
+                expr=blk.disposal_cost
+                == pyo.units.convert(
+                    blk.gac_mass_annual * parameter_blk.disposal_unit_cost_haz,
+                    to_units=blk.costing_package.base_currency / blk.costing_package.base_period,
+                )
+            )
 
     if regen_option == "watertap":
 
