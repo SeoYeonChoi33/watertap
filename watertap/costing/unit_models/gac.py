@@ -456,13 +456,27 @@ def _cost_gac(blk, parameter_blk, regen_option):
         initialize=1e5,
         domain=pyo.NonNegativeReals,
         units=blk.costing_package.base_currency / blk.costing_package.base_period,
-        doc="Cost to regenerate spent GAC adsorbent by an offsite regeneration facility",
+        doc="Cost to regenerate spent GAC adsorbent",
     )
     blk.gac_makeup_cost = pyo.Var(
         initialize=1e5,
         domain=pyo.NonNegativeReals,
         units=blk.costing_package.base_currency / blk.costing_package.base_period,
         doc="Cost to makeup spent GAC adsorbent with fresh adsorbent",
+    )
+
+    blk.tank_cost = pyo.Var(
+        initialize=1e5,
+        domain=pyo.NonNegativeReals,
+        units=blk.costing_package.base_currency,
+        doc="",
+    )
+
+    blk.furnace_cost = pyo.Var(
+        initialize=1e5,
+        domain=pyo.NonNegativeReals,
+        units=blk.costing_package.base_currency,
+        doc="",
     )
 
     if regen_option != "watertap":
@@ -489,8 +503,7 @@ def _cost_gac(blk, parameter_blk, regen_option):
         )
         blk.makeup_mass_annual_constraint = pyo.Constraint(
             expr=blk.makeup_mass_annual
-            == (1 - parameter_blk.regen_frac) *
-            blk.gac_mass_annual
+            == (1 - parameter_blk.regen_frac) * blk.gac_mass_annual
         )
 
         blk.makeup_unit_cost_epa = pyo.Var(
@@ -515,14 +528,59 @@ def _cost_gac(blk, parameter_blk, regen_option):
         )
         blk.makeup_unit_cost_epa_constraint = pyo.Constraint(
             expr=blk.makeup_unit_cost_epa
-            == parameter_blk.makeup_unit_cost_epa_coeff *
-                 pyo.exp(parameter_blk.makeup_unit_cost_epa_exp * blk.makeup_mass_ref),
+            == parameter_blk.makeup_unit_cost_epa_coeff
+            * pyo.exp(parameter_blk.makeup_unit_cost_epa_exp * blk.makeup_mass_ref)
+        )
+
+        blk.gac_makeup_cost_constraint = pyo.Constraint(
+            expr=blk.gac_makeup_cost
+            == pyo.units.convert(
+                blk.makeup_unit_cost_epa * blk.makeup_mass_annual,
+                to_units=blk.costing_package.base_currency / blk.costing_package.base_period,
+            )
+        )
+
+        blk.regen_mass_annual = pyo.Var(
+            initialize=1e5,
+            domain=pyo.NonNegativeReals,
+            units=pyo.units.kg / pyo.units.year,
+            doc="",
+        )
+        blk.regen_mass_annual_constraint = pyo.Constraint(
+            expr=blk.regen_mass_annual
+            == parameter_blk.regen_frac * blk.gac_mass_annual
+        )
+
+        blk.regen_unit_cost_epa = pyo.Var(
+            initialize=4,
+            domain=pyo.NonNegativeReals,
+            units=pyo.units.USD_2021 / pyo.units.kg,
+            doc="",
+        )
+        blk.regen_mass_ref = pyo.Var(
+            initialize=1e5,
+            domain=pyo.NonNegativeReals,
+            units=pyo.units.kg,
+            doc="",
+        )
+        blk.regen_mass_ref_constraint = pyo.Constraint(
+            expr=blk.regen_mass_ref
+            == smooth_min(
+                parameter_blk.bed_mass_max_ref / pyo.units.kg,
+                blk.regen_mass_annual * pyo.units.year / pyo.units.kg,
+            )
+            * pyo.units.kg
+        )
+        blk.regen_unit_cost_epa_constraint = pyo.Constraint(
+            expr=blk.regen_unit_cost_epa
+            == parameter_blk.regen_unit_cost_epa_coeff
+            * pyo.exp(parameter_blk.regen_unit_cost_epa_exp * blk.regen_mass_ref)
         )
 
         blk.tank_volume = pyo.Var(
             initialize=1e5,
             domain=pyo.NonNegativeReals,
-            units=pyo.units.gallon,
+            units=pyo.units.gal,
             doc=""
         )
         blk.tank_volume_constraint = pyo.Constraint(
@@ -533,7 +591,60 @@ def _cost_gac(blk, parameter_blk, regen_option):
             )
         )
 
+        if regen_option == "onsite":
+
+            n_tanks = 3
+
+        elif regen_option == "offsite_nonhaz":
+
+            blk.furnace_cost.fix(0)
+            n_tanks = 3
+
+            blk.gac_regen_cost_constraint = pyo.Constraint(
+                expr=blk.gac_regen_cost
+                     == pyo.units.convert(
+                    blk.regen_unit_cost_epa * blk.regen_mass_annual,
+                    to_units=blk.costing_package.base_currency / blk.costing_package.base_period,
+                )
+            )
+
+        elif regen_option == "offsite_haz":
+
+            blk.furnace_cost.fix(0)
+            n_tanks = 3
+
+            blk.gac_regen_cost_constraint = pyo.Constraint(
+                expr=blk.gac_regen_cost
+                     == pyo.units.convert(
+                    blk.regen_unit_cost_epa * blk.regen_mass_annual,
+                    to_units=blk.costing_package.base_currency / blk.costing_package.base_period,
+                )
+            )
+
+        elif regen_option == "disposal_nonhaz":
+
+            blk.furnace_cost.fix(0)
+            n_tanks = 2
+
+        elif regen_option == "disposal_haz":
+
+            blk.furnace_cost.fix(0)
+            n_tanks = 2
+
+        blk.tank_cost_constraint = pyo.Constraint(
+            expr=blk.tank_cost
+            == pyo.units.convert(
+                n_tanks
+                * parameter_blk.tank_cost_coeff
+                * (blk.tank_volume / pyo.units.gal) ** parameter_blk.tank_cost_exp,
+                to_units=blk.costing_package.base_currency,
+            )
+        )
+
     if regen_option == "watertap":
+
+        blk.furnace_cost.fix(0)
+        blk.tank_cost.fix(0)
 
         blk.gac_regen_cost_constraint = pyo.Constraint(
             expr=blk.gac_regen_cost
@@ -562,7 +673,7 @@ def _cost_gac(blk, parameter_blk, regen_option):
     blk.capital_cost_constraint = pyo.Constraint(
         expr=blk.capital_cost
              == blk.cost_factor
-             * (blk.contactor_cost + blk.adsorbent_cost + blk.other_process_cost)
+             * (blk.contactor_cost + blk.adsorbent_cost + blk.other_process_cost + blk.tank_cost + blk.furnace_cost)
     )
     blk.fixed_operating_cost_constraint = pyo.Constraint(
         expr=blk.fixed_operating_cost == blk.gac_regen_cost + blk.gac_makeup_cost
