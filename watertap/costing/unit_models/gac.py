@@ -219,7 +219,7 @@ def _build_gac_cost_param_block(blk, contactor_type):
         units=pyo.units.dimensionless,
         doc=""
     )
-    ## blk.tank_volume_factor <얘는 그냥 _cost_gac 안에 상수로 넣자 (1.33)
+    ## blk.tank_volume_factor <얘는 그냥 _cost_gac 안에 상수로 (1.33)
     ## blk.furnace_capacity_factor <얘도 (1/0.85)
     blk.furnace_cost_coeff = pyo.Var(
         initialize=97378.2,
@@ -302,7 +302,7 @@ def _build_gac_cost_param_block(blk, contactor_type):
         units=pyo.units.mile,
         doc=""
     )
-    ## transport minimum charge; $/shipments, shipments의 unit이 year**-1이라서 unit 맞음
+    ## transport minimum charge; [$/shipments], shipments [#/year]
     blk.transport_min_charge = pyo.Var(
         initialize=3392,
         units=pyo.units.USD_2021,
@@ -479,6 +479,20 @@ def _cost_gac(blk, parameter_blk, regen_option):
         doc="",
     )
 
+    blk.transport_cost = pyo.Var(
+        initialize=1e5,
+        domain=pyo.NonNegativeReals,
+        units=blk.costing_package.base_currency / blk.costing_package.base_period,
+        doc="",
+    )
+
+    blk.disposal_cost = pyo.Var(
+        initialize=1e5,
+        domain=pyo.NonNegativeReals,
+        units=blk.costing_package.base_currency / blk.costing_package.base_period,
+        doc="",
+    )
+
     if regen_option != "watertap":
 
         blk.gac_mass_annual = pyo.Var(
@@ -590,15 +604,30 @@ def _cost_gac(blk, parameter_blk, regen_option):
                 to_units=pyo.units.gal,
             )
         )
+        if regen_option in ["disposal_nonhaz", "disposal_haz"]:
+            n_tanks = 2
+        else:
+            n_tanks = 3
+
+        blk.tank_cost_constraint = pyo.Constraint(
+            expr=blk.tank_cost
+            == pyo.units.convert(
+                n_tanks * parameter_blk.tank_cost_coeff
+                * (blk.tank_volume / pyo.units.gal) ** parameter_blk.tank_cost_exp,
+                to_units=blk.costing_package.base_currency,
+            )
+        )
 
         if regen_option == "onsite":
 
-            n_tanks = 3
+            blk.transport_cost.fix(0)
+            blk.disposal_cost.fix(0)
 
         elif regen_option == "offsite_nonhaz":
 
             blk.furnace_cost.fix(0)
-            n_tanks = 3
+            blk.transport_cost.fix(0)
+            blk.disposal_cost.fix(0)
 
             blk.gac_regen_cost_constraint = pyo.Constraint(
                 expr=blk.gac_regen_cost
@@ -611,7 +640,7 @@ def _cost_gac(blk, parameter_blk, regen_option):
         elif regen_option == "offsite_haz":
 
             blk.furnace_cost.fix(0)
-            n_tanks = 3
+            blk.disposal_cost.fix(0)
 
             blk.gac_regen_cost_constraint = pyo.Constraint(
                 expr=blk.gac_regen_cost
@@ -624,27 +653,37 @@ def _cost_gac(blk, parameter_blk, regen_option):
         elif regen_option == "disposal_nonhaz":
 
             blk.furnace_cost.fix(0)
-            n_tanks = 2
+            blk.gac_regen_cost.fix(0)
+
+            blk.transport_cost_constraint = pyo.Constraint(
+                expr=blk.transport_cost
+                == pyo.units.convert(
+                    blk.gac_mass_annual * parameter_blk.transport_distance_nonhaz
+                    * parameter_blk.transport_unit_cost_nonhaz,
+                    to_units=blk.costing_package.base_currency / blk.costing_package.base_period,
+                )
+            )
+
+            blk.disposal_cost_constraint = pyo.Constraint(
+                expr=blk.disposal_cost
+                == pyo.units.convert(
+                    blk.gac_mass_annual * parameter_blk.disposal_unit_cost_nonhaz,
+                    to_units=blk.costing_package.base_currency / blk.costing_package.base_period,
+                )
+            )
 
         elif regen_option == "disposal_haz":
 
             blk.furnace_cost.fix(0)
-            n_tanks = 2
+            blk.gac_regen_cost.fix(0)
 
-        blk.tank_cost_constraint = pyo.Constraint(
-            expr=blk.tank_cost
-            == pyo.units.convert(
-                n_tanks
-                * parameter_blk.tank_cost_coeff
-                * (blk.tank_volume / pyo.units.gal) ** parameter_blk.tank_cost_exp,
-                to_units=blk.costing_package.base_currency,
-            )
-        )
 
     if regen_option == "watertap":
 
         blk.furnace_cost.fix(0)
         blk.tank_cost.fix(0)
+        blk.transport_cost.fix(0)
+        blk.disposal_cost.fix(0)
 
         blk.gac_regen_cost_constraint = pyo.Constraint(
             expr=blk.gac_regen_cost
@@ -677,6 +716,7 @@ def _cost_gac(blk, parameter_blk, regen_option):
     )
     blk.fixed_operating_cost_constraint = pyo.Constraint(
         expr=blk.fixed_operating_cost == blk.gac_regen_cost + blk.gac_makeup_cost
+             + blk.transport_cost + blk.disposal_cost
     )
 
     blk.energy_consumption_constraint = pyo.Constraint(

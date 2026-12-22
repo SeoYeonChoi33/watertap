@@ -24,7 +24,7 @@
 | 항상 성립하는 관계식, 비용 식 | unit / costing model |
 | 변수 범위, fix/unfix, objective, 정수 반복문 | flowsheet |
 | Q에 따라 고르는 값 (h 8/6 ft, redundant, C_labor) | flowsheet. **feed를 fix한 뒤에** 정한다 |
-| regen_frac | flowsheet에서 옵션별로 fix (on-site 0.9, off-site 0.7, disposal은 식에서 안 씀) |
+| regen_frac | flowsheet에서 옵션별로 fix. costing 식은 `parameter_blk.regen_frac`을 그대로 쓴다 (아래 "flowsheet 짤 때 할 일" 참고) |
 
 ## 2. 현재 진행 상황 (regen costing)
 **지금 할 일:** regen 옵션 추가와 옵션별 costing. 최적화는 보류.
@@ -33,9 +33,10 @@
   - `cost_gac(blk, contactor_type, regen_option="watertap")` → `cost_gac_{pressure,gravity}(blk, regen_option="watertap")` → `_cost_gac(blk, parameter_blk, regen_option)`
   - 허용 값: `"watertap"`(기본, WaterTAP 원래 방식), `"onsite"`, `"offsite_nonhaz"`, `"offsite_haz"`, `"disposal_nonhaz"`, `"disposal_haz"`. 이 외의 값은 `ConfigurationError`로 막는다.
   - reference flowsheet `python watertap/flowsheets/gac/gac.py`가 LCOW **0.5636**으로 그대로 나오는 것 확인.
-- [ ] **2단계** 파라미터 블록에 계수 넣기 ← **지금 여기**
-- [ ] **3단계** `_cost_gac` 안에 공통 중간값 (`pyo.Expression` 추천)
-- [ ] **4단계** 옵션별 식. 순서: offsite_nonhaz → disposal_nonhaz → haz 두 개 → onsite
+- [x] **2단계** 파라미터 블록에 계수 넣기
+- [x] **3단계** `_cost_gac` 안에 공통 중간값 (Var + Constraint로 작성, tank_cost까지)
+- [ ] **4단계** 옵션별 식. 순서: offsite_nonhaz ✅ → disposal_nonhaz ✅ → haz 두 개 ← **지금 여기** → onsite
+  - reference(pressure) 검증: watertap 0.5636, offsite_nonhaz 0.3699, disposal_nonhaz 0.4479 (regen_frac 0일 때)
 - [ ] 테스트용 flowsheet: 설계 고정(DOF 0. 예: EBCT 600 s, h 8 ft, j=1, 1 MGD)으로 5개 옵션 비교
 
 ### 2단계: 파라미터 블록 (`_build_gac_cost_param_block`, `energy_consumption_coeff` 아래)
@@ -186,6 +187,21 @@ non-haz와 같고, 운송비가 추가된다:
 - 참고 그림/스크립트 (다른 컴퓨터에는 없음): Claude scratch 폴더의 `bed_capex_heatmap.py`
 
 ## 5. 기타 메모
+### flowsheet 짤 때 할 일: regen_frac을 dict로 fix
+- 지금 flowsheet는 `regen_frac.fix(0.7)`로 고정돼 있다. disposal인데 0으로 안 바꾸면 **에러 없이 틀린 값**이 나온다 (disposal_nonhaz LCOW 0.206, 맞는 값 0.448).
+- costing 안에서 fix하는 방법은 쓰지 않기로 했다. flowsheet의 `fix(0.7)`이 costing 블록을 만든 뒤에 실행돼서 덮어쓰고, 파라미터 블록은 같은 종류의 GAC unit이 함께 쓰기 때문이다.
+- 그래서 flowsheet에서 옵션과 regen_frac을 dict 하나로 묶는다 (watertap 포함 6개 전부):
+  ```python
+  regen_frac = {
+      "watertap": 0.7,
+      "onsite": 0.9,
+      "offsite_nonhaz": 0.7,
+      "offsite_haz": 0.7,
+      "disposal_nonhaz": 0,
+      "disposal_haz": 0,
+  }
+  m.fs.costing.gac_gravity.regen_frac.fix(regen_frac[regen_option])
+  ```
 - min_ebct 제약은 넣지 않는다. placeholder solute로는 infeasible하다 (surface diffusion 항만으로 약 2684 s > 1560 s). PFAS 데이터를 넣을 때 다시 본다.
 - GAC config 철자 `cphsdm_calaculation_method`는 WaterTAP 원본 철자 그대로가 맞다.
 - WaterTAPCosting: LCOW = (CAPEX × 0.1 + OPEX) / (Q × 0.9 × 1년)
