@@ -252,12 +252,12 @@ def _build_gac_cost_param_block(blk, contactor_type):
         units=pyo.units.dimensionless,
         doc=""
     )
+    ## labor cost ; fs에서 구간별로 바꾸기?
     blk.onsite_labor_cost = pyo.Var(
         initialize=45.51,
         units=pyo.units.USD_2021 / pyo.units.hr,
         doc=""
     )
-    ## labor cost ; fs에서 구간별로 바꿔준다
     blk.onsite_elec_use_coeff = pyo.Var(
         initialize=9.1217,
         units=pyo.units.kWh / pyo.units.year,
@@ -495,6 +495,14 @@ def _cost_gac(blk, parameter_blk, regen_option):
         doc="",
     )
 
+    blk.mlc_furnace_offset = pyo.Var(
+        initialize=1e5,
+        domain=pyo.NonNegativeReals,
+        units=blk.costing_package.base_currency / blk.costing_package.base_period,
+        doc="",
+    )
+    blk.mlc_furnace_offset.fix(0)
+
     if regen_option != "watertap":
 
         blk.gac_mass_annual = pyo.Var(
@@ -647,6 +655,65 @@ def _cost_gac(blk, parameter_blk, regen_option):
 
             blk.transport_cost.fix(0)
             blk.disposal_cost.fix(0)
+            blk.mlc_furnace_offset.unfix()
+
+            blk.mlc_furnace_offset_constraint = pyo.Constraint(
+                expr=blk.mlc_furnace_offset
+                == pyo.units.convert(
+                    blk.costing_package.maintenance_labor_chemical_factor
+                    * blk.costing_package.TIC * blk.furnace_cost,
+                    to_units=blk.costing_package.base_currency / blk.costing_package.base_period
+                )
+            )
+
+            blk.regen_capacity = pyo.Var(
+                initialize=1e5,
+                domain=pyo.NonNegativeReals,
+                units=pyo.units.lb / pyo.units.day,
+                doc="",
+            )
+            blk.regen_capacity_constraint = pyo.Constraint(
+                expr=blk.regen_capacity
+                == pyo.units.convert(
+                    blk.gac_mass_annual,
+                    to_units=pyo.units.lb / pyo.units.day,
+                ) / 0.85
+            )
+
+            blk.furnace_cost_constraint = pyo.Constraint(
+                expr=blk.furnace_cost
+                == pyo.units.convert(
+                    parameter_blk.furnace_cost_coeff *
+                    (blk.regen_capacity / (pyo.units.lb/pyo.units.day))
+                     ** parameter_blk.furnace_cost_exp,
+                    to_units=blk.costing_package.base_currency,
+                )
+            )
+
+            blk.gac_regen_cost_constraint = pyo.Constraint(
+                expr=blk.gac_regen_cost
+                == pyo.units.convert(
+                    ## material [USD/yr]
+                    parameter_blk.onsite_material_cost_coeff
+                    * (blk.regen_capacity / (pyo.units.lb/pyo.units.day))
+                    ** parameter_blk.onsite_material_cost_exp
+                    ## labor [hr/yr * USD/hr]
+                    + parameter_blk.onsite_labor_hours_coeff
+                    * (blk.regen_capacity / (pyo.units.lb/pyo.units.day))
+                    ** parameter_blk.onsite_labor_hours_exp
+                    * parameter_blk.onsite_labor_cost
+                    ## electricity [kWh/yr * USD/kWh]
+                    + parameter_blk.onsite_elec_use_coeff
+                    * (blk.regen_capacity / (pyo.units.lb/pyo.units.day))
+                    ** parameter_blk.onsite_elec_use_exp
+                    * parameter_blk.onsite_elec_unit_cost
+                    ## gas [therm/yr * USD/therm]
+                    + parameter_blk.onsite_gas_use_coeff
+                    * (blk.regen_capacity / (pyo.units.lb/pyo.units.day))
+                    * parameter_blk.onsite_gas_unit_cost,
+                    to_units=blk.costing_package.base_currency / blk.costing_package.base_period,
+                )
+            )
 
         elif regen_option == "offsite_nonhaz":
 
@@ -805,6 +872,7 @@ def _cost_gac(blk, parameter_blk, regen_option):
     blk.fixed_operating_cost_constraint = pyo.Constraint(
         expr=blk.fixed_operating_cost == blk.gac_regen_cost + blk.gac_makeup_cost
              + blk.transport_cost + blk.disposal_cost
+             - blk.mlc_furnace_offset
     )
 
     blk.energy_consumption_constraint = pyo.Constraint(

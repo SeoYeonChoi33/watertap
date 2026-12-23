@@ -205,3 +205,22 @@ non-haz와 같고, 운송비가 추가된다:
 - min_ebct 제약은 넣지 않는다. placeholder solute로는 infeasible하다 (surface diffusion 항만으로 약 2684 s > 1560 s). PFAS 데이터를 넣을 때 다시 본다.
 - GAC config 철자 `cphsdm_calaculation_method`는 WaterTAP 원본 철자 그대로가 맞다.
 - WaterTAPCosting: LCOW = (CAPEX × 0.1 + OPEX) / (Q × 0.9 × 1년)
+
+### flowsheet 짤 때 할 일: C_labor(onsite_labor_cost)를 Q로 골라 fix
+- costing에는 기본값 45.51만 두고, 구간 선택은 flowsheet에서 한다 (yaml도 쓰지 않음).
+  - costing은 블록을 만들 때 한 번만 실행돼서, 그때 Q를 모르거나 sweep에서 Q가 바뀌어도 다시 고르지 않는다.
+  - 식(piecewise)으로 넣으면 계단 모양이라 IPOPT에 안 좋다.
+- feed(Q)를 fix한 **직후**에, sweep이면 Q를 바꿀 때마다 같이 부른다. h(8/6 ft), redundant(1/2)도 같은 자리에 모은다.
+  ```python
+  def labor_cost_for_flow(Q_mgd):
+      if Q_mgd < 2.1521:
+          return 45.51   # 0.741 미만은 외삽
+      elif Q_mgd < 7.3651:
+          return 49.16
+      elif Q_mgd < 22.6141:
+          return 51.93
+      else:
+          return 59.22   # 75.07 초과는 외삽
+
+  m.fs.costing.gac_gravity.onsite_labor_cost.fix(labor_cost_for_flow(Q_mgd))
+  ```
