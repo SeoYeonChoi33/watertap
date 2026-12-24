@@ -26,8 +26,8 @@
 | Q에 따라 고르는 값 (h 8/6 ft, redundant, C_labor) | flowsheet. **feed를 fix한 뒤에** 정한다 |
 | regen_frac | flowsheet에서 옵션별로 fix. costing 식은 `parameter_blk.regen_frac`을 그대로 쓴다 (아래 "flowsheet 짤 때 할 일" 참고) |
 
-## 2. 현재 진행 상황 (regen costing)
-**지금 할 일:** regen 옵션 추가와 옵션별 costing. 최적화는 보류.
+## 2. 현재 진행 상황
+**regen costing은 끝났다 (커밋 645805e9). 지금 할 일: bed CAPEX 수정 (§6 참고).** 그다음 doc 채우기 → flowsheet/최적화.
 
 - [x] **1단계** `regen_option` 전달 경로 (커밋 6ca168e9)
   - `cost_gac(blk, contactor_type, regen_option="watertap")` → `cost_gac_{pressure,gravity}(blk, regen_option="watertap")` → `_cost_gac(blk, parameter_blk, regen_option)`
@@ -35,9 +35,12 @@
   - reference flowsheet `python watertap/flowsheets/gac/gac.py`가 LCOW **0.5636**으로 그대로 나오는 것 확인.
 - [x] **2단계** 파라미터 블록에 계수 넣기
 - [x] **3단계** `_cost_gac` 안에 공통 중간값 (Var + Constraint로 작성, tank_cost까지)
-- [ ] **4단계** 옵션별 식. 순서: offsite_nonhaz ✅ → disposal_nonhaz ✅ → haz 두 개 ← **지금 여기** → onsite
-  - reference(pressure) 검증: watertap 0.5636, offsite_nonhaz 0.3699, disposal_nonhaz 0.4479 (regen_frac 0일 때)
-- [ ] 테스트용 flowsheet: 설계 고정(DOF 0. 예: EBCT 600 s, h 8 ft, j=1, 1 MGD)으로 5개 옵션 비교
+- [x] **4단계** 옵션별 식 6개 전부 완료: offsite_nonhaz → disposal_nonhaz → haz 두 개 → onsite (+ MLC furnace 보정)
+  - reference(pressure, USD_2021) 검증 LCOW: watertap 0.5636, offsite_nonhaz 0.3699, onsite 0.3910, offsite_haz 0.3967, disposal_nonhaz 0.4479, disposal_haz 0.5006
+- [x] 테스트용 flowsheet: 설계 고정으로 6개 옵션 비교 (2026-12-23)
+  - 조건: gravity, 1 MGD, EBCT 600 s, h 8 ft, j=1, redundant 1, placeholder solute, cphsdm "input", USD_2023
+  - LCOW: offsite_nonhaz 0.475 < onsite 0.499 < offsite_haz 0.506 < disposal_nonhaz 0.563 < disposal_haz 0.623 < watertap 0.694
+  - USD_2021 대비 모든 값이 1.127배 (CEPCI 2023/2021) → 환산이 전 항목에 고르게 적용됨
 
 ### 2단계: 파라미터 블록 (`_build_gac_cost_param_block`, `energy_consumption_coeff` 아래)
 - 파라미터 블록은 contactor type마다 **하나만 만들어지고 공유**된다 (`m.fs.costing.gac_gravity`).
@@ -163,8 +166,8 @@ non-haz와 같고, 운송비가 추가된다:
 ### 결정: maintenance factor 중복 처리
 - WaterTAP은 `maintenance_labor_chemical_factor`(0.03/yr) × `aggregate_capital_cost`(TIC가 곱해진 값의 합)를 OPEX에 자동으로 더한다.
 - **EPA가 별도 O&M을 주는 설비(on-site furnace)만 3%를 빼고 EPA 방식만 쓴다.** tank는 EPA O&M이 없으므로 3%를 그대로 둔다 (논의 끝).
-- 구현: on-site 옵션의 `fixed_operating_cost`에 `− maintenance_labor_chemical_factor × TIC(blk.cost_factor) × furnace_cost`를 넣는다. 전역 factor를 건드리지 않으니 `"watertap"` 옵션과 reference flowsheet는 그대로다.
-- base_currency 연도는 보류. 나중에 USD2023으로 통일할 수도 있다.
+- 구현(완료): `mlc_furnace_offset` Var를 만들고 기본 `fix(0)`, on-site에서만 `unfix()` + `== convert(maintenance_labor_chemical_factor × costing_package.TIC × furnace_cost)`. `fixed_operating_cost`에서 뺀다. (`blk.cost_factor`는 맨 아래 `add_cost_factor`에서 생겨서 on-site 분기 시점엔 없다 → `costing_package.TIC`를 직접 씀) 전역 factor를 건드리지 않으니 `"watertap"` 옵션과 reference flowsheet는 그대로다.
+- base_currency: **USD_2023으로 통일하기로 함.** ⚠️ `base_currency`는 반드시 `UnitModelCostingBlock`을 만들기 **전에** 정해야 한다 (만든 뒤에 바꾸면 반영되지 않음). 지금 `add_costing`의 자리가 맞다. costing 코드는 그대로 두고, flowsheet에서 `m.fs.costing.base_currency = pyo.units.USD_2023` 한 줄만 바꾼다 (B 방식: EPA 중간값은 USD_2021, 최종 비용 Var에서 base_currency로 convert).
 
 ## 4. 최적화 (보류. regen costing을 끝낸 뒤에)
 - **변수:** EBCT (456–1560 s), n_op = j (정수)
@@ -174,6 +177,20 @@ non-haz와 같고, 운송비가 추가된다:
 - **정수 처리:** j 반복문. 20번 푸는 데 약 2초라 충분히 빠르다. 반복 전에 가능한 j 범위를 미리 계산해서 infeasible한 j는 건너뛴다.
   - j_min = ceil(Q·EBCT_min / (h·A_max)), j_max = floor(Q·EBCT_max / (h·A_min))
 - **sweep 범위 후보:** 1–75 MGD, j 상한 약 30
+
+### 결정: 새 bed CAPEX 적용 범위와 식 (2026-12-23)
+- **조건:** `gravity` 이고 `regen_option != "watertap"`일 때만 새 식. `"watertap"` 옵션과 pressure는 WaterTAP 원래 식 그대로 (reference 0.5636 유지).
+- `_cost_gac`에 `contactor_type`을 넘겨서 분기한다 (regen_option 넘긴 것과 같은 경로).
+- 새 식은 `contactor_cost`만 대체한다 (WaterTAP contactor 식이 원래 EPA 콘크리트 + 부속장비를 묶어 회귀한 것). `other_process_cost`는 그대로.
+- 설계 가정 (파라미터 블록에 둠): wall thickness t = 1 ft, bed expansion 0.5, freeboard 2 ft
+  - w = sqrt(bed_area / n_op), n = n_op + n_red, h = bed_length × (1 + 0.5) + 2 ft
+- Concrete = V × 739.61 USD_2021/yd³, V[ft³] = (w+2t)((n+1)t + nw)(h+t) − n·h·w²
+- Internals = internals_1 + (n−1)·internals_add + n·backwash
+  - internals_1, internals_add = x0 + x1·A + x2·A² + x3·A³ (A = w², ft²)
+    - internals_1: 47002.72, 52.0904, 0.013916018, −5.629e-6 (A ≈ 2,764 ft², w ≈ 52.6 ft에서 최대 → 폭 상한 30–40 ft 안에서는 괜찮음)
+    - internals_add: 1888.96, 66.7589, −0.031620272, 0.000025666 (계속 증가)
+  - backwash = 33696.4 · e^(0.059382·w), w in ft
+- **Redundant GAC 충전:** adsorbent_cost = 단가 × bed_mass_gac × (n/n_op). 단가를 정하는 `bed_mass_gac_ref`(smooth_min)도 총 충전량으로.
 
 ### bed(contactor) 비용식 문제 → 나중에 직접 회귀식을 새로 구할 예정
 - WaterTAP gravity: `f(V) = 75131.3 + 735.55·V − 1.01827·V²` (USD2020, V = contactor 1기 부피 m³)
@@ -224,3 +241,67 @@ non-haz와 같고, 운송비가 추가된다:
 
   m.fs.costing.gac_gravity.onsite_labor_cost.fix(labor_cost_for_flow(Q_mgd))
   ```
+
+## 6. 핸드오프 (2026-12-24, 컴퓨터 교체 전 대화 정리)
+
+### 지금 코드 상태 (`watertap/costing/unit_models/gac.py`) ⚠️ 작성 중이라 지금은 import가 안 됨
+- [x] `contactor_type`을 `_cost_gac`까지 넘김: 83줄 `_cost_gac(blk, parameter_blk, ContactorType.pressure, regen_option)`, 102줄 gravity, 정의 `def _cost_gac(blk, parameter_blk, contactor_type, regen_option)`
+- [x] allowed 체크 아래에 `use_epa_bed = contactor_type == ContactorType.gravity and regen_option != "watertap"` (그냥 파이썬 True/False. 아직 안 써서 회색)
+- [ ] 파라미터 블록 추가 (`disposal_unit_cost_haz` 아래) — **쓰다 만 상태로 커밋됨**
+  - 완료: `basin_thickness`(1 ft), `bed_expansion`(0.5), `basin_freeboard`(2 ft), `concrete_unit_cost`(739.61 USD_2021/yd³)
+  - `internals_first_coeff`: **`range(4),`가 빠져 있음** → 인덱스 Var로 만들려면 첫 인자로 `range(4)` 필요
+  - `internals_add_coeff = pyo.Var(initialize = )` **미완성 (문법 에러)** → `range(4), initialize={0: 1888.96, 1: 66.7589, 2: -0.031620272, 3: 0.000025666}, units=pyo.units.USD_2021, doc=""`
+  - 아직 없음: `internals_backwash_coeff` 33696.4 (USD_2021), `internals_backwash_exp` 0.059382 (무차원)
+  - 계수에 음수가 있으니 `domain`은 넣지 않는다. 파라미터 블록 Var는 자동으로 fix된다.
+- ⚠️ 18줄 `from scipy._lib.pyprima.cobyla import initialize` — 편집기가 자동으로 넣은 import로 보임. **지워야 함** (scipy 내부 모듈이라 다른 환경에서 깨질 수 있음)
+- 확인 방법: `python -c "import watertap.costing.unit_models.gac"` 에러 없음 → `python watertap/flowsheets/gac/gac.py` LCOW 0.5636 그대로
+
+### bed CAPEX 남은 단계 (식은 §4 "결정: 새 bed CAPEX" 참고)
+1. 파라미터 블록 마무리 (위 목록)
+2. `if use_epa_bed:` 안에서 Var + Constraint (단위는 ft로 맞추고 convert):
+   - `basin_width` [ft] = sqrt(bed_area / n_op)  (`unit_contactor_volume`처럼 n_op는 `parameter_blk.num_contactors_op`)
+   - `basin_height` [ft] = (1 + bed_expansion) × convert(bed_length, ft) + basin_freeboard  (**bed_length는 m 단위**)
+   - `concrete_volume` [yd³] = convert((w+2t)((n+1)t + n·w)(h+t) − n·h·w², yd³), n = n_op + n_red
+   - concrete cost = concrete_volume × concrete_unit_cost
+   - internals = internals_1(A) + (n−1)·internals_add(A) + n·backwash(w),  A = w²/ft² (무차원), backwash = coeff·exp(exp·w/ft)
+   - `contactor_cost == convert(concrete + internals, base_currency)` → 기존 WaterTAP 3차식 constraint는 `else:`로
+   - `other_process_cost`는 그대로
+3. Redundant GAC 충전: `adsorbent_cost = 단가 × bed_mass_gac × (n/n_op)`, `bed_mass_gac_ref`(smooth_min)도 총 충전량으로 (use_epa_bed일 때만)
+4. 검증: reference(pressure) 0.5636 그대로, gravity 6옵션 비교 다시 (`claude_checks/fixed_design_6opt.py`)
+5. 그다음: doc="" 채우기 (bed CAPEX 끝난 뒤에 하기로 함), 원하면 black
+
+### flowsheet 짤 때 챙길 것 (`Study/Project/gac_optimization.py`)
+- `base_currency = USD_2023` 줄은 **지금 위치(UnitModelCostingBlock 만들기 전)가 맞다.** 만든 뒤에 바꾸면 에러 없이 무시된다.
+- **`bed_length.fix(6)`은 6 m(≈19.7 ft)다.** WaterTAP `bed_length` 단위가 m라서. 6 ft면 `fix(6 * 0.3048)`, 8 ft면 `fix(8 * 0.3048)`.
+- **fix에는 숫자를 넣는다.** `bed_length.fix(pyo.units.convert(8*ft, m))`처럼 단위 식을 넣었더니 on-site만 infeasible이었다.
+- `cphsdm_method="surrogate"`는 placeholder solute(Freundlich 1/n = 0.9)로 안 풀린다. surrogate 학습 범위가 1/n 0.05–0.9라서 경계에 걸림 (1/n 0.8, 0.6은 풀림). placeholder로 테스트할 땐 `"input"`. PFAS 데이터 넣을 때 다시 판단.
+- regen_frac dict, C_labor(Q), h 8/6 ft, redundant 1/2(Q<10 / ≥10 MGD)는 feed fix 직후 한 자리에서 (§5)
+- n_trucks(k)는 costing에서 PositiveIntegers, 기본 `fix(1)`. haz 옵션에서 트럭 용량 부등식이 infeasible이면 flowsheet에서 k = 1, 2, 3 … 반복해서 가장 싼 것 선택.
+- j(n_op) 반복문, EBCT 456–1560 s (§4)
+
+### 이번 대화에서 정리한 개념 (다시 물어보지 않게)
+- **blk / parameter_blk / costing_package / unit_model**
+  - `_cost_gac`의 `blk` = `m.fs.gac.costing` (unit 하나의 costing 블록)
+  - `parameter_blk` = `m.fs.costing.gac_gravity` 또는 `gac_pressure` (공유 파라미터 블록, `_build_gac_cost_param_block`에서는 이걸 `blk`라고 부름)
+  - `blk.costing_package` = `m.fs.costing`, `blk.unit_model` = `m.fs.gac`
+- **contactor type별 계수가 다른 원리:** `cost_gac_pressure` / `cost_gac_gravity`가 각자 다른 파라미터 블록을 만들고(`register_costing_parameter_block`), `_build_gac_cost_param_block`이 type 보고 계수 dict를 다르게 넣는다. `_cost_gac`는 받은 블록 숫자만 씀. bed CAPEX는 **식 모양**이 달라져서 `contactor_type`을 넘겨야 했다.
+- **통화 (B 방식):** EPA 파라미터는 `units=USD_2021`로 박혀 있어서, base_currency를 2023으로 바꿔도 "2021 숫자가 2023인 척"이 되지 않는다. 최종 비용 Var에서 `convert(..., base_currency)`할 때 CEPCI로 환산된다 (USD_2021 → 2023 = 1.127배, 전 항목 동일하게 확인). Pyomo 통화는 USD_2023까지만 있다.
+- **Var + Constraint 방식으로 통일** (모델 기존 문법 따라감). Expression도 되지만 안 씀. 쓰지 않는 비용 Var는 `.fix(0)`. 한 분기에서만 쓰는 Var는 "기본 fix(0), 그 분기에서 unfix()" 패턴 (mlc_furnace_offset).
+- **파이썬 로컬 변수**(`n_tanks`, `usd_per_year`, `use_epa_bed`)는 모델 구성요소가 아니고 build 때 한 번 계산된다.
+- **domain:** NonNegativeReals는 음수가 될 수 없는 비용 Var에 (IPOPT 범위 도움). 음수 계수 파라미터에는 넣지 않는다.
+- **initialize 1e5:** 초기 추정값일 뿐, 풀면 바뀐다. 비용 Var는 1e5로 무난.
+- **단위:** 지수/exp/smooth_min/max 안에는 무차원만 → `(x / 단위)**지수`, smooth 함수는 단위 떼고 다시 붙이기. `**`가 `*`, `/`보다 먼저 계산됨. Pyomo `ton` = short ton(907.18 kg), `gal`, `yd`, `ft`, `lb`, `therm`(표시 thm), `hr`(표시 h).
+- **constraint 이름에 점(.)을 쓰면** 모델에 안 들어간다 (에러 없음) → 언더스코어로.
+- **cost_factor:** `add_cost_factor(blk, "TIC")`가 만드는 Expression, 값은 `costing_package.TIC`(2.0). capital_cost = TIC × 직접비 합.
+- **MLC 보정 논리:** WaterTAP이 0.03/yr × capital_cost 합을 자동으로 OPEX에 더함 → furnace는 EPA O&M과 이중 계산 → furnace 몫(0.03 × TIC × furnace_cost)을 unit OPEX에서 빼서 상쇄. `gac_regen_cost` 안에서 빼면 음수가 돼서(76,754 > 63,750) 따로 둠.
+- **shipments:** `n_trucks / operational_time` (연평균이라 정수 아니어도 됨). 트럭 용량은 부등식 `convert(1회 양, ton) ≤ 18 ton × n_trucks` (Var 필요 없음).
+- **bed_mass_gac** = bed 1회 교체 양(spent media). 연간 양 = gac_usage_rate.
+
+### 테스트 스크립트 (repo에 보관: `Study/Project/claude_checks/`)
+- `check_opt.py <option>`: reference pressure flowsheet로 옵션 하나 돌려서 비용 항목 출력
+- `fixed_design_6opt.py [USD_2023] [옵션...]`: gravity, 1 MGD, EBCT 600 s, 8 ft, j=1, red=1, cphsdm "input"으로 6옵션 비교표 (사용자 flowsheet 소스를 읽어서 base_currency만 바꿔 실행)
+- 둘 다 repo 루트(`watertap/`)에서 실행.
+
+### Claude memory 백업 (새 컴퓨터엔 없음)
+- 사용자: Pyomo/WaterTAP 입문, 한국어 설명 선호, `Study/`에 주석 단 사본으로 공부. 최종 목표는 PFAS 처리 공정 모델 묶음 (분리: GAC/IX/막 → PFAS 행방 추적(spent media, regen, 농축수). 분해: 전기화학/플라즈마/광촉매 → 단순 제거가 아니라 탈불소/무기화를 모델링).
+- 작업 규칙: 코드는 사용자가 직접 짠다 (Claude는 가이드/리뷰/설명만, 사용자 파일 수정 금지). 줄 번호 답하기 전에 파일을 새로 읽는다. 커밋/푸쉬는 요청할 때만. EPA 가격은 전부 USD_2021 (확정, 다시 묻지 않기).

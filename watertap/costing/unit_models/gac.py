@@ -15,6 +15,7 @@ from idaes.core.util.exceptions import ConfigurationError
 from idaes.core.util.misc import StrEnum
 from idaes.core.util.math import smooth_min
 from idaes.core.util.math import smooth_max
+from scipy._lib.pyprima.cobyla import initialize
 
 from watertap.custom_exceptions import FrozenPipes
 
@@ -80,7 +81,7 @@ def cost_gac_pressure(blk, regen_option="watertap"):
     This function costs assuming steel pressure-fed vessels.
     """
     parameter_blk = blk.costing_package.gac_pressure
-    _cost_gac(blk, parameter_blk, regen_option)
+    _cost_gac(blk, parameter_blk, ContactorType.pressure, regen_option)
 
 
 @register_costing_parameter_block(
@@ -99,7 +100,7 @@ def cost_gac_gravity(blk, regen_option="watertap"):
     This function costs assuming concrete gravity-fed basins.
     """
     parameter_blk = blk.costing_package.gac_gravity
-    _cost_gac(blk, parameter_blk, regen_option)
+    _cost_gac(blk, parameter_blk, ContactorType.gravity, regen_option)
 
 
 def _build_gac_cost_param_block(blk, contactor_type):
@@ -252,7 +253,7 @@ def _build_gac_cost_param_block(blk, contactor_type):
         units=pyo.units.dimensionless,
         doc=""
     )
-    ## labor cost ; fs에서 구간별로 바꾸기?
+    ## labor cost ; fs에서 구간별로 바꾸기
     blk.onsite_labor_cost = pyo.Var(
         initialize=45.51,
         units=pyo.units.USD_2021 / pyo.units.hr,
@@ -325,8 +326,37 @@ def _build_gac_cost_param_block(blk, contactor_type):
         doc=""
     )
 
+    blk.basin_thickness = pyo.Var(
+        initialize=1,
+        units=pyo.units.ft,
+        doc=""
+    )
+    blk.bed_expansion = pyo.Var(
+        initialize=0.5,
+        units=pyo.units.dimensionless,
+        doc=""
+    )
+    blk.basin_freeboard = pyo.Var(
+        initialize=2,
+        units=pyo.units.ft,
+        doc=""
+    )
+    blk.concrete_unit_cost = pyo.Var(
+        initialize=739.61,
+        units=pyo.units.USD_2021 / pyo.units.yd**3,
+        doc=""
+    )
+    blk.internals_first_coeff = pyo.Var(
+        initialize = {0: 47002.72, 1: 52.0904, 2: 0.013916018, 3: -5.629e-6},
+        units=pyo.units.USD_2021,
+        doc=""
+    )
+    blk.internals_add_coeff = pyo.Var(
+        initialize =
+    )
 
-def _cost_gac(blk, parameter_blk, regen_option):
+
+def _cost_gac(blk, parameter_blk, contactor_type, regen_option):
     """
     3 equation capital cost estimation for GAC systems with: (i), contactor/pressure vessel cost by polynomial as a
     function of individual contactor volume; (ii), initial charge of GAC adsorbent cost by exponential as a function of
@@ -344,6 +374,8 @@ def _cost_gac(blk, parameter_blk, regen_option):
     allowed = ["watertap", "onsite", "offsite_nonhaz", "offsite_haz", "disposal_nonhaz", "disposal_haz"]
     if regen_option not in allowed:
         raise ConfigurationError(f"{blk.unit_model.name} received invalid regen option. Regen option must be one of {allowed}.")
+
+    use_epa_bed = contactor_type == ContactorType.gravity and regen_option != "watertap"
 
     make_capital_cost_var(blk)
     blk.contactor_cost = pyo.Var(

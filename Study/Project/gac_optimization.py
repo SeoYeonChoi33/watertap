@@ -162,6 +162,7 @@ def build(
     m.fs.gac.bed_voidage.fix(0.4)
     m.fs.gac.ebct.fix(600)  ## optimize에서 unfix
     m.fs.gac.bed_length.fix(6) ## gravity - 1MGD 미만 6ft, 1MGD 이상 8ft로 fix
+    ## 이거 ft가 아니라 m 단위로 돼잇다는데? 아 뭔소리야 진짜 짜증나 그래서 어떨게하라고 ㅗ
     ## velocity_sup = loading rate = bed length / ebct
     m.fs.gac.conc_ratio_replace.fix(0.50)
 
@@ -237,7 +238,7 @@ def optimize(m, solver=None):
 
 def add_costing(m, cost_contactor_type = "pressure"):
     m.fs.costing = WaterTAPCosting()
-    m.fs.costing.base_currency = pyo.units.USD_2021  ## 2023으로 해주깅
+    m.fs.costing.base_currency = pyo.units.USD_2023
     m.fs.gac.costing = UnitModelCostingBlock(
         flowsheet_costing_block=m.fs.costing,
         costing_method_arguments={"contactor_type": cost_contactor_type},
